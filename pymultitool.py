@@ -1,12 +1,42 @@
+"""PyMultiTool: a Tkinter desktop app with a data form, speech tools,
+a QR code generator and a quiz."""
+
+import csv
+import queue
+import threading
+from pathlib import Path
 from tkinter import *
-from tkinter import ttk, messagebox, filedialog
-from tkcalendar import DateEntry
+from tkinter import filedialog, messagebox, ttk
+
 import pyttsx3
-import speech_recognition as sr
 import qrcode
-import time
-from PIL import Image, ImageTk
-import os
+import speech_recognition as sr
+from PIL import ImageTk
+from tkcalendar import DateEntry
+
+DATA_FILE = Path("student_data.csv")
+DATA_COLUMNS = ["first_name", "last_name", "birth_date", "gender", "country", "address"]
+
+
+class Speaker:
+    """Speaks text in a background thread, so the window never freezes."""
+
+    def __init__(self):
+        self.messages = queue.Queue()
+        threading.Thread(target=self._run, daemon=True).start()
+
+    def say(self, text):
+        self.messages.put(text)
+
+    def _run(self):
+        try:
+            engine = pyttsx3.init()
+        except Exception as error:  # No speech engine, such as espeak, is installed
+            print(f"Text-to-speech is not available: {error}")
+            return
+        while True:
+            engine.say(self.messages.get())
+            engine.runAndWait()
 
 
 class MultiFunctionalApp:
@@ -16,8 +46,7 @@ class MultiFunctionalApp:
         self.root.geometry("800x700")
         self.root.config(bg="lightblue")
         
-        # Initialize TTS engine
-        self.engine = pyttsx3.init()
+        self.speaker = Speaker()
         
         self.create_notebook()
         self.welcome_user()
@@ -47,8 +76,7 @@ class MultiFunctionalApp:
         self.setup_quiz_tab()
     
     def welcome_user(self):
-        self.engine.say("Welcome to the Multi Functional Python Application!")
-        self.engine.runAndWait()
+        self.speaker.say("Welcome to the Multi Functional Python Application!")
     
     def setup_form_tab(self):
         # Title
@@ -120,14 +148,18 @@ class MultiFunctionalApp:
             messagebox.showerror("Error", "Please fill all required fields!")
             return
         
-        data = f"{first_name},{last_name},{birth_date},{gender},{country},{address}\n"
+        row = [first_name, last_name, birth_date, gender, country, address]
         
         try:
-            with open("student_data.csv", "a", encoding="utf-8") as file:
-                file.write(data)
+            is_new = not DATA_FILE.exists()
+            # csv.writer quotes commas and line breaks, for example in addresses
+            with open(DATA_FILE, "a", newline="", encoding="utf-8") as file:
+                writer = csv.writer(file)
+                if is_new:
+                    writer.writerow(DATA_COLUMNS)
+                writer.writerow(row)
             messagebox.showinfo("Success", "Data saved successfully!")
-            self.engine.say(f"Data saved for {first_name} {last_name}")
-            self.engine.runAndWait()
+            self.speaker.say(f"Data saved for {first_name} {last_name}")
         except Exception as e:
             messagebox.showerror("Error", f"Failed to save data: {str(e)}")
     
@@ -162,9 +194,10 @@ class MultiFunctionalApp:
                               bg="lightblue", font=("Arial", 12, "bold"))
         stt_frame.pack(fill="x", padx=20, pady=10)
         
-        Button(stt_frame, text="🎤 Start Listening", command=self.start_listening,
-               bg="green", fg="white", font=("Arial", 12, "bold"), 
-               height=2).pack(pady=10)
+        self.listen_button = Button(stt_frame, text="🎤 Start Listening", command=self.start_listening,
+                                    bg="green", fg="white", font=("Arial", 12, "bold"),
+                                    height=2)
+        self.listen_button.pack(pady=10)
         
         self.stt_result = Text(stt_frame, height=4, width=60, font=("Arial", 11))
         self.stt_result.pack(padx=10, pady=5)
@@ -172,35 +205,45 @@ class MultiFunctionalApp:
     def speak_text(self):
         text = self.tts_entry.get("1.0", END).strip()
         if text:
-            self.engine.say(text)
-            self.engine.runAndWait()
+            self.speaker.say(text)
         else:
             messagebox.showwarning("Warning", "Please enter some text to speak!")
     
-    def start_listening(self):
+    def show_stt_result(self, text):
         self.stt_result.delete("1.0", END)
-        self.stt_result.insert(END, "Listening... Please speak now.\n")
-        self.root.update()
-        
+        self.stt_result.insert(END, text)
+    
+    def start_listening(self):
+        self.show_stt_result("Listening... Please speak now.")
+        self.listen_button.config(state=DISABLED)
+        self.stt_queue = queue.Queue()
+        threading.Thread(target=self.listen, daemon=True).start()
+        self.check_stt_result()
+    
+    def listen(self):
+        """Runs in a background thread. Tkinter must not be used here."""
         try:
-            r = sr.Recognizer()
+            recognizer = sr.Recognizer()
             with sr.Microphone() as source:
-                r.adjust_for_ambient_noise(source)
-                audio = r.listen(source, timeout=10)
-            
-            text = r.recognize_google(audio)
-            self.stt_result.delete("1.0", END)
-            self.stt_result.insert(END, f"Recognized text: {text}")
-            
+                recognizer.adjust_for_ambient_noise(source)
+                audio = recognizer.listen(source, timeout=10, phrase_time_limit=30)
+            result = f"Recognized text: {recognizer.recognize_google(audio)}"
+        except sr.WaitTimeoutError:
+            result = "No speech was heard. Please try again."
         except sr.UnknownValueError:
-            self.stt_result.delete("1.0", END)
-            self.stt_result.insert(END, "Sorry, I could not understand the audio.")
+            result = "Sorry, I could not understand the audio."
         except sr.RequestError as e:
-            self.stt_result.delete("1.0", END)
-            self.stt_result.insert(END, f"Error with speech recognition: {e}")
+            result = f"Error with speech recognition: {e}"
         except Exception as e:
-            self.stt_result.delete("1.0", END)
-            self.stt_result.insert(END, f"Error: {str(e)}")
+            result = f"Microphone error: {e}"
+        self.stt_queue.put(result)
+    
+    def check_stt_result(self):
+        try:
+            self.show_stt_result(self.stt_queue.get_nowait())
+            self.listen_button.config(state=NORMAL)
+        except queue.Empty:
+            self.root.after(100, self.check_stt_result)
     
     def setup_qr_tab(self):
         # Title
@@ -217,47 +260,43 @@ class MultiFunctionalApp:
         self.qr_data = Text(input_frame, height=4, width=50, font=("Arial", 11))
         self.qr_data.grid(row=1, column=0, padx=5, pady=5)
         
-        Label(input_frame, text="File name (without extension):", 
-              bg="lightblue", font=("Arial", 11)).grid(row=2, column=0, sticky="w")
-        
-        self.qr_filename = Entry(input_frame, width=30, font=("Arial", 11))
-        self.qr_filename.grid(row=3, column=0, padx=5, pady=5)
-        
         Button(input_frame, text="Generate QR Code", command=self.generate_qr,
                bg="purple", fg="white", font=("Arial", 11, "bold")).grid(row=4, column=0, pady=10)
         
         # QR Display Section
         self.qr_label = Label(self.qr_frame, text="QR Code will appear here", 
                              bg="white", relief="solid", bd=2, width=40, height=15)
+        self.qr_image = None
+        Button(input_frame, text="Save as PNG", command=self.save_qr,
+               bg="green", fg="white", font=("Arial", 11, "bold")).grid(row=5, column=0)
         self.qr_label.pack(pady=10)
     
     def generate_qr(self):
         data = self.qr_data.get("1.0", END).strip()
-        filename = self.qr_filename.get().strip()
-        
         if not data:
             messagebox.showerror("Error", "Please enter data for QR code!")
             return
         
-        if not filename:
-            filename = "qrcode"
-        
         try:
-            qr = qrcode.make(data)
-            qr.save(f"{filename}.png")
-            
-            # Display the QR code
-            img = Image.open(f"{filename}.png")
-            img = img.resize((200, 200), Image.Resampling.LANCZOS)
-            photo = ImageTk.PhotoImage(img)
-            
-            self.qr_label.config(image=photo, text="")
-            self.qr_label.image = photo
-            
-            messagebox.showinfo("Success", f"QR code saved as {filename}.png")
-            
-        except Exception as e:
-            messagebox.showerror("Error", f"Failed to generate QR code: {str(e)}")
+            self.qr_image = qrcode.make(data).convert("RGB")
+        except Exception as e:  # The text is too long for a QR code
+            messagebox.showerror("Error", f"Failed to generate QR code: {e}")
+            return
+        
+        photo = ImageTk.PhotoImage(self.qr_image.resize((200, 200)))
+        self.qr_label.config(image=photo, text="", width=200, height=200)
+        self.qr_label.image = photo  # Keep a reference, or Tkinter drops the image
+    
+    def save_qr(self):
+        if self.qr_image is None:
+            messagebox.showwarning("Warning", "Generate a QR code first!")
+            return
+        path = filedialog.asksaveasfilename(defaultextension=".png",
+                                            initialfile="qrcode.png",
+                                            filetypes=[("PNG image", "*.png")])
+        if path:
+            self.qr_image.save(path)
+            messagebox.showinfo("Success", f"QR code saved as {path}")
     
     def setup_quiz_tab(self):
         # Title
@@ -294,8 +333,8 @@ class MultiFunctionalApp:
         ]
         
         self.current_question = 0
-        self.score = 0
-        self.user_answers = []
+        # Question index -> selected option index. Skipped questions have no entry.
+        self.user_answers = {}
         
         # Question Display
         self.question_label = Label(self.quiz_frame, text="", wraplength=600,
@@ -306,15 +345,14 @@ class MultiFunctionalApp:
         self.option_frame = Frame(self.quiz_frame, bg="lightblue")
         self.option_frame.pack(pady=10)
         
-        self.option_vars = []
+        # One shared variable, so only one option can be selected
+        self.selected_option = IntVar(value=-1)
         self.option_buttons = []
         
         for i in range(4):
-            var = IntVar(value=-1)
-            self.option_vars.append(var)
-            btn = Radiobutton(self.option_frame, text="", variable=var, 
+            btn = Radiobutton(self.option_frame, text="", variable=self.selected_option, 
                              value=i, bg="lightblue", font=("Arial", 11),
-                             command=lambda i=i: self.select_answer(i))
+                             command=self.select_answer)
             btn.grid(row=i, column=0, sticky="w", pady=5)
             self.option_buttons.append(btn)
         
@@ -331,42 +369,29 @@ class MultiFunctionalApp:
         Button(nav_frame, text="Submit Quiz", command=self.submit_quiz,
                bg="red", fg="white", font=("Arial", 11, "bold")).grid(row=0, column=2, padx=10)
         
-        # Score Display
-        self.score_label = Label(self.quiz_frame, text="Score: 0/0", 
+        # Progress Display
+        self.score_label = Label(self.quiz_frame, text="", 
                                 bg="lightblue", font=("Arial", 12, "bold"))
         self.score_label.pack(pady=10)
         
         self.display_question()
     
     def display_question(self):
-        if self.current_question < len(self.questions):
-            question_data = self.questions[self.current_question]
-            self.question_label.config(text=f"Q{self.current_question + 1}: {question_data['question']}")
-            
-            for i, option in enumerate(question_data['options']):
-                self.option_buttons[i].config(text=option)
-            
-            # Show current answer if exists
-            if self.current_question < len(self.user_answers):
-                selected = self.user_answers[self.current_question]
-                self.option_vars[selected].set(selected)
-            else:
-                for var in self.option_vars:
-                    var.set(-1)
-            
-            self.score_label.config(text=f"Score: {self.score}/{len(self.questions)}")
-    
-    def select_answer(self, option_index):
-        if self.current_question >= len(self.user_answers):
-            self.user_answers.append(option_index)
-        else:
-            self.user_answers[self.current_question] = option_index
+        question_data = self.questions[self.current_question]
+        self.question_label.config(text=f"Q{self.current_question + 1}: {question_data['question']}")
         
-        # Check if answer is correct
-        correct_answer = self.questions[self.current_question]['answer']
-        if option_index == correct_answer:
-            if self.current_question >= len(self.user_answers) - 1:
-                self.score += 1
+        for button, option in zip(self.option_buttons, question_data["options"]):
+            button.config(text=option)
+        
+        self.selected_option.set(self.user_answers.get(self.current_question, -1))
+        self.update_progress()
+    
+    def update_progress(self):
+        self.score_label.config(text=f"Answered: {len(self.user_answers)}/{len(self.questions)}")
+    
+    def select_answer(self):
+        self.user_answers[self.current_question] = self.selected_option.get()
+        self.update_progress()
     
     def previous_question(self):
         if self.current_question > 0:
@@ -379,19 +404,15 @@ class MultiFunctionalApp:
             self.display_question()
     
     def submit_quiz(self):
-        # Calculate final score
-        self.score = 0
-        for i, answer in enumerate(self.user_answers):
-            if answer == self.questions[i]['answer']:
-                self.score += 1
+        score = sum(self.user_answers.get(i) == question["answer"]
+                    for i, question in enumerate(self.questions))
         
         messagebox.showinfo("Quiz Completed", 
-                           f"Your final score: {self.score}/{len(self.questions)}\n"
-                           f"Percentage: {(self.score/len(self.questions))*100:.1f}%")
+                           f"Your final score: {score}/{len(self.questions)}\n"
+                           f"Percentage: {(score/len(self.questions))*100:.1f}%")
         
         # Speak the result
-        self.engine.say(f"Quiz completed! Your score is {self.score} out of {len(self.questions)}")
-        self.engine.runAndWait()
+        self.speaker.say(f"Quiz completed! Your score is {score} out of {len(self.questions)}")
 
 # Main application
 if __name__ == "__main__":

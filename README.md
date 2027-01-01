@@ -1,63 +1,45 @@
-# 🛠️ PyMultiTool
+# PyMultiTool
 
-**PyMultiTool** is an all-in-one Python desktop application that combines multiple educational and practical tools into one interactive GUI.  
-It is designed for learning advanced Python GUI development while integrating external libraries.
+A Python desktop app that combines four small tools in one Tkinter window. I built it to practise GUI programming with external libraries.
 
----
+![QR generator tab](screenshot.png)
 
-## ✨ Features
-- 🎙️ **Speech Recognition** – Convert spoken words to text in real-time.  
-- 🔊 **Text-to-Speech** – Speak out text using `pyttsx3`.  
-- 📷 **QR Code Generator** – Create QR codes instantly.  
-- 📝 **Interactive Forms** – Collect and manage user data easily.  
-- 🎯 **Quiz System** – Fun, interactive quizzes for practice.  
+| Tab | What it does |
+|---|---|
+| Data Form | Collects student details and saves them to `student_data.csv` |
+| Speech App | Reads text aloud, and turns speech into text |
+| QR Generator | Creates a QR code and saves it as a PNG image |
+| MCQ Quiz | Multiple-choice quiz with a final score |
 
----
+## Install
 
-## 🚀 Technologies Used
-- [Python 3](https://www.python.org/)  
-- [Tkinter](https://docs.python.org/3/library/tkinter.html) – GUI framework  
-- [pyttsx3](https://pypi.org/project/pyttsx3/) – Text-to-speech  
-- [SpeechRecognition](https://pypi.org/project/SpeechRecognition/) – Speech-to-text  
-- [qrcode](https://pypi.org/project/qrcode/) – QR code generation  
+You need Python 3.9 or later.
 
----
-
-## ⚡ Installation
-
-1. Clone the repository:
-   ```bash
-   git clone https://github.com/Abdelrhman2371999/-PyMultiTool.git
-   cd -PyMultiTool
-   ```
-
-2. Install required dependencies:
-   ```bash
-   pip install -r requirements.txt
-   ```
-
----
-
-## ▶️ Usage
-Run the application with:
 ```bash
-python revision.py
+git clone https://github.com/Abdelrhman2371999/PyMultiTool.git
+cd PyMultiTool
+python -m venv .venv
+source .venv/bin/activate          # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+python pymultitool.py
 ```
+
+On Ubuntu or Debian, install the system packages first:
+
+```bash
+sudo apt install python3-tk python3-dev portaudio19-dev espeak-ng
+```
+
+## Good to know
+
+- Speech recognition uses Google's web service, so it needs an internet connection and sends the recorded audio to Google.
+- Text-to-speech works offline. If no speech engine is installed, the rest of the app still works.
+- `student_data.csv` holds personal details in plain text. Git ignores it, so it is not committed by mistake.
+
+## Built with
+
+[Tkinter](https://docs.python.org/3/library/tkinter.html) · [tkcalendar](https://pypi.org/project/tkcalendar/) · [pyttsx3](https://pypi.org/project/pyttsx3/) · [SpeechRecognition](https://pypi.org/project/SpeechRecognition/) · [qrcode](https://pypi.org/project/qrcode/) · [Pillow](https://pypi.org/project/Pillow/)
 
 ---
 
-## 📌 Project Structure
-```
-.
-├── revision.py            # Main application script
-├── MultiFunctionalApp.md  # Documentation file (optional)
-├── README.md              # Project readme (shown on GitHub)
-```
----
-## PyMultiTool GitHub Repository Navigation
-<img width="4785" height="10836" alt="NotebookLM Mind Map (2)" src="https://github.com/user-attachments/assets/24f619bb-49de-4f69-b05b-39333013e866" />
-
----
-
-## 👨‍💻 Author
-Developed by **Abdelrhman Hamed** as a **Multi-Functional Educational App**, combining Python GUI and external libraries.  
+[Abdelrhman Hamed](https://github.com/Abdelrhman2371999) · [LinkedIn](https://www.linkedin.com/in/abdelrhmanhamed/)

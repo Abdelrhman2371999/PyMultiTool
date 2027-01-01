@@ -1,0 +1,6 @@
+__pycache__/
+.venv/
+venv/
+student_data.csv
+*.png
+!screenshot.png
